@@ -1,0 +1,296 @@
+{
+  "test_days": [
+    "2026-10-08",
+    "2026-10-09",
+    "2026-10-10"
+  ],
+  "folds": [
+    {
+      "test_day": "2026-10-08",
+      "method": "carry_forward",
+      "train_pairs": 8772,
+      "n": 16898,
+      "mae": 12.006568824712984,
+      "rmse": 20.83386680186518,
+      "r2": 0.9310901491077079
+    },
+    {
+      "test_day": "2026-10-08",
+      "method": "carry_forward_plus_mean_change",
+      "train_pairs": 8772,
+      "n": 16898,
+      "mae": 11.873027116860115,
+      "rmse": 20.75614824893842,
+      "r2": 0.9316033120977086
+    },
+    {
+      "test_day": "2026-10-08",
+      "method": "full_delta",
+      "train_pairs": 8772,
+      "n": 16898,
+      "mae": 10.13888788855112,
+      "rmse": 18.434711440215597,
+      "r2": 0.9460471697697739
+    },
+    {
+      "test_day": "2026-10-08",
+      "method": "full_direct",
+      "train_pairs": 8772,
+      "n": 16898,
+      "mae": 11.389033889675977,
+      "rmse": 23.30362084856563,
+      "r2": 0.9137839036755507
+    },
+    {
+      "test_day": "2026-10-08",
+      "method": "no_weather_delta",
+      "train_pairs": 8772,
+      "n": 16898,
+      "mae": 10.12194541582638,
+      "rmse": 18.438020379204648,
+      "r2": 0.946027799502285
+    },
+    {
+      "test_day": "2026-10-09",
+      "method": "carry_forward",
+      "train_pairs": 25570,
+      "n": 16788,
+      "mae": 12.16863235644508,
+      "rmse": 20.97218536468466,
+      "r2": 0.9605400226681078
+    },
+    {
+      "test_day": "2026-10-09",
+      "method": "carry_forward_plus_mean_change",
+      "train_pairs": 25570,
+      "n": 16788,
+      "mae": 12.031868541406515,
+      "rmse": 20.911181719588242,
+      "r2": 0.9607692502273572
+    },
+    {
+      "test_day": "2026-10-09",
+      "method": "full_delta",
+      "train_pairs": 25570,
+      "n": 16788,
+      "mae": 9.989129357145433,
+      "rmse": 18.006042755135812,
+      "r2": 0.9709125258538062
+    },
+    {
+      "test_day": "2026-10-09",
+      "method": "full_direct",
+      "train_pairs": 25570,
+      "n": 16788,
+      "mae": 10.869872728717846,
+      "rmse": 19.98525614034039,
+      "r2": 0.9641665277059356
+    },
+    {
+      "test_day": "2026-10-09",
+      "method": "no_weather_delta",
+      "train_pairs": 25570,
+      "n": 16788,
+      "mae": 9.969975059120799,
+      "rmse": 17.98525617961229,
+      "r2": 0.9709796455411009
+    },
+    {
+      "test_day": "2026-10-10",
+      "method": "carry_forward",
+      "train_pairs": 42501,
+      "n": 9890,
+      "mae": 11.464509605662284,
+      "rmse": 19.602165539351862,
+      "r2": 0.9660889720230713
+    },
+    {
+      "test_day": "2026-10-10",
+      "method": "carry_forward_plus_mean_change",
+      "train_pairs": 42501,
+      "n": 9890,
+      "mae": 11.418969845686615,
+      "rmse": 19.692861525754537,
+      "r2": 0.9657744446042044
+    },
+    {
+      "test_day": "2026-10-10",
+      "method": "full_delta",
+      "train_pairs": 42501,
+      "n": 9890,
+      "mae": 9.035668457809702,
+      "rmse": 15.656920260353978,
+      "r2": 0.9783655663966503
+    },
+    {
+      "test_day": "2026-10-10",
+      "method": "full_direct",
+      "train_pairs": 42501,
+      "n": 9890,
+      "mae": 9.535112961438292,
+      "rmse": 17.049360298833903,
+      "r2": 0.9743463581329131
+    },
+    {
+      "test_day": "2026-10-10",
+      "method": "no_weather_delta",
+      "train_pairs": 42501,
+      "n": 9890,
+      "mae": 9.00998478727115,
+      "rmse": 15.610719520854975,
+      "r2": 0.9784930566186203
+    }
+  ],
+  "pooled": {
+    "full_delta": {
+      "n": 43576,
+      "mae": 9.830805770062243,
+      "rmse": 17.6727899224714,
+      "r2": 0.9665469286422147
+    },
+    "full_direct": {
+      "n": 43576,
+      "mae": 10.768257417525346,
+      "rmse": 20.746986079744996,
+      "r2": 0.9538962981502963
+    },
+    "no_weather_delta": {
+      "n": 43576,
+      "mae": 9.811027273620017,
+      "rmse": 17.656690746544246,
+      "r2": 0.9666078495921552
+    },
+    "carry_forward": {
+      "n": 43576,
+      "mae": 11.945979438222874,
+      "rmse": 20.614898069057972,
+      "r2": 0.9544814781579817
+    },
+    "carry_forward_plus_mean_change": {
+      "n": 43576,
+      "mae": 11.831169291988145,
+      "rmse": 20.580211399589146,
+      "r2": 0.9546345284033164
+    }
+  },
+  "bootstrap_vs_carry_forward": {
+    "full_delta": {
+      "resamples": 1000,
+      "mae_improvement": {
+        "mean": 2.1174183741732375,
+        "ci95_low": 2.0255760610727287,
+        "ci95_high": 2.2103376130833006
+      },
+      "rmse_improvement": {
+        "mean": 2.9465972339935593,
+        "ci95_low": 2.65595029857943,
+        "ci95_high": 3.2291825753392427
+      }
+    },
+    "full_direct": {
+      "resamples": 1000,
+      "mae_improvement": {
+        "mean": 1.173957354097612,
+        "ci95_low": 0.9255222979042259,
+        "ci95_high": 1.391643148677568
+      },
+      "rmse_improvement": {
+        "mean": -0.15094139010134186,
+        "ci95_low": -1.9816583542229298,
+        "ci95_high": 1.2468673494433846
+      }
+    },
+    "no_weather_delta": {
+      "resamples": 1000,
+      "mae_improvement": {
+        "mean": 2.1370613861748815,
+        "ci95_low": 2.041931456423404,
+        "ci95_high": 2.2283842356826975
+      },
+      "rmse_improvement": {
+        "mean": 2.9625973171283344,
+        "ci95_low": 2.670922555941233,
+        "ci95_high": 3.244740987783665
+      }
+    }
+  },
+  "verdict": {
+    "status": "improvement_supported",
+    "text": "On 3 date-wise test day(s) the model's MAE is lower than carry-forward by 2.12 min (95% bootstrap interval 2.03 to 2.21). This covers only the available days and should not be generalised."
+  },
+  "horizons": [
+    {
+      "horizon": 1,
+      "n": 43576,
+      "model_mae": 9.830805770062243,
+      "carry_forward_mae": 11.945979438222874,
+      "model_rmse": 17.6727899224714,
+      "carry_forward_rmse": 20.614898069057972,
+      "model_r2": 0.9665469286422147,
+      "carry_forward_r2": 0.9544814781579817
+    },
+    {
+      "horizon": 2,
+      "n": 39381,
+      "model_mae": 14.307119522015936,
+      "carry_forward_mae": 16.874000152357738,
+      "model_rmse": 24.65881261618929,
+      "carry_forward_rmse": 27.38943738583984,
+      "model_r2": 0.9364368918760971,
+      "carry_forward_r2": 0.9215799658182432
+    },
+    {
+      "horizon": 3,
+      "n": 37005,
+      "model_mae": 17.72258469432329,
+      "carry_forward_mae": 20.399837859748683,
+      "model_rmse": 30.775326157547592,
+      "carry_forward_rmse": 33.15334326590301,
+      "model_r2": 0.9025122488774994,
+      "carry_forward_r2": 0.8868643740418494
+    },
+    {
+      "horizon": 4,
+      "n": 34523,
+      "model_mae": 20.6807206089354,
+      "carry_forward_mae": 23.39231816470179,
+      "model_rmse": 36.14207151497735,
+      "carry_forward_rmse": 38.16167278061318,
+      "model_r2": 0.8694514527791708,
+      "carry_forward_r2": 0.8544538345320754
+    },
+    {
+      "horizon": 5,
+      "n": 32159,
+      "model_mae": 23.411315124917287,
+      "carry_forward_mae": 26.070835535930843,
+      "model_rmse": 41.36950171350474,
+      "carry_forward_rmse": 42.945894873683166,
+      "model_r2": 0.8330324182173874,
+      "carry_forward_r2": 0.8200653138507662
+    }
+  ],
+  "v1_comparison": {
+    "note": "Same test rows for all three. Non-origin pairs only (v1 cannot use an origin departure delay). v1 was trained on the older, uncleaned data and fills missing inputs with medians.",
+    "test_day": "2026-10-10",
+    "rows": 9575,
+    "v1_original": {
+      "n": 9575,
+      "mae": 10.930944901938418,
+      "rmse": 19.31182950769072,
+      "r2": 0.9678927035738987
+    },
+    "v2_new_model": {
+      "n": 9575,
+      "mae": 9.137826860044914,
+      "rmse": 15.83471773044557,
+      "r2": 0.9784137326082875
+    },
+    "carry_forward": {
+      "n": 9575,
+      "mae": 11.590078328981724,
+      "rmse": 19.822494277294375,
+      "r2": 0.9661722196005014
+    }
+  }
+}

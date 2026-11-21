@@ -1,0 +1,263 @@
+{
+  "model_version": "v2",
+  "trained_at": "2026-11-15T08:58:12",
+  "algorithm": "RandomForestRegressor (same hyper-parameters as v1)",
+  "hyperparameters": {
+    "n_estimators": 100,
+    "max_depth": 15,
+    "min_samples_split": 5,
+    "random_state": 42,
+    "n_jobs": -1
+  },
+  "target_mode": "delta",
+  "target_description": "Change in arrival delay between the current stop and the next consecutive scheduled stop. Predicted next delay = current delay + predicted change.",
+  "features": {
+    "categorical": [
+      "category",
+      "station_code",
+      "state",
+      "next_station_code",
+      "next_state"
+    ],
+    "numeric": [
+      "seq",
+      "scheduled_arrival_hour",
+      "scheduled_departure_hour",
+      "previous_station_delay",
+      "previous_delay_missing",
+      "current_station_delay",
+      "current_is_origin",
+      "rush_hour_flag",
+      "scheduled_running_time_min",
+      "current_dwell_min",
+      "next_scheduled_arrival_hour",
+      "next_is_destination",
+      "temperature",
+      "humidity",
+      "precipitation",
+      "wind_speed",
+      "weather_missing",
+      "next_temperature",
+      "next_humidity",
+      "next_precipitation",
+      "next_wind_speed",
+      "next_weather_missing"
+    ]
+  },
+  "missing_value_policy": {
+    "sentinel": -999.0,
+    "current_delay": "never imputed - prediction is refused when it is not observed",
+    "other_numeric": "explicit sentinel + *_missing indicator (previous delay, weather)",
+    "categorical": "'Unknown'"
+  },
+  "excluded_features": {
+    "holiday_flag": "calendar is empty (constant 0) - kept in the data, not used",
+    "weekend_flag": "only one (partial) Saturday in the data - effect cannot be learned",
+    "leakage_guard": [
+      "actual_arrival",
+      "actual_departure",
+      "arrival_delay_min",
+      "arrival_observed",
+      "arrival_reported",
+      "delay_change",
+      "departure_delay_min",
+      "departure_observed",
+      "departure_reported",
+      "next_actual_arrival",
+      "observed_delay",
+      "observed_time",
+      "run_quality",
+      "status",
+      "t_pred",
+      "t_target",
+      "target_delay"
+    ]
+  },
+  "training": {
+    "pairs": 52932,
+    "journeys": 3184,
+    "first_day": "2026-10-07",
+    "last_day": "2026-10-10",
+    "note": "Final model uses all four days; it has no untouched hold-out (see evaluation)."
+  },
+  "library_versions": {
+    "scikit-learn": "1.9.1",
+    "pandas": "3.0.5",
+    "numpy": "2.5.3",
+    "python": "3.13.18"
+  },
+  "weather": {
+    "departure_hour_weather_matched_rows": 61140,
+    "arrival_hour_weather_matched_rows": 61148,
+    "values_outside_plausible_range_set_missing": 0,
+    "rows_without_departure_weather": 5986,
+    "rows_without_arrival_weather": 5978,
+    "source_note": "Archive weather (Open-Meteo reanalysis) at the station's coordinates. It is observed after the fact; for live use a forecast is needed and will differ."
+  },
+  "evaluation": {
+    "design": "Rolling-origin by day. For test day D: train on pairs whose target was recorded before D 00:00 IST, test on pairs observed on D. Model, baseline and ablations use identical rows.",
+    "test_days": [
+      "2026-10-08",
+      "2026-10-09",
+      "2026-10-10"
+    ],
+    "pooled": {
+      "full_delta": {
+        "n": 43576,
+        "mae": 9.830805770062243,
+        "rmse": 17.6727899224714,
+        "r2": 0.9665469286422147
+      },
+      "full_direct": {
+        "n": 43576,
+        "mae": 10.768257417525346,
+        "rmse": 20.746986079744996,
+        "r2": 0.9538962981502963
+      },
+      "no_weather_delta": {
+        "n": 43576,
+        "mae": 9.811027273620017,
+        "rmse": 17.656690746544246,
+        "r2": 0.9666078495921552
+      },
+      "carry_forward": {
+        "n": 43576,
+        "mae": 11.945979438222874,
+        "rmse": 20.614898069057972,
+        "r2": 0.9544814781579817
+      },
+      "carry_forward_plus_mean_change": {
+        "n": 43576,
+        "mae": 11.831169291988145,
+        "rmse": 20.580211399589146,
+        "r2": 0.9546345284033164
+      }
+    },
+    "bootstrap_vs_carry_forward": {
+      "full_delta": {
+        "resamples": 1000,
+        "mae_improvement": {
+          "mean": 2.1174183741732375,
+          "ci95_low": 2.0255760610727287,
+          "ci95_high": 2.2103376130833006
+        },
+        "rmse_improvement": {
+          "mean": 2.9465972339935593,
+          "ci95_low": 2.65595029857943,
+          "ci95_high": 3.2291825753392427
+        }
+      },
+      "full_direct": {
+        "resamples": 1000,
+        "mae_improvement": {
+          "mean": 1.173957354097612,
+          "ci95_low": 0.9255222979042259,
+          "ci95_high": 1.391643148677568
+        },
+        "rmse_improvement": {
+          "mean": -0.15094139010134186,
+          "ci95_low": -1.9816583542229298,
+          "ci95_high": 1.2468673494433846
+        }
+      },
+      "no_weather_delta": {
+        "resamples": 1000,
+        "mae_improvement": {
+          "mean": 2.1370613861748815,
+          "ci95_low": 2.041931456423404,
+          "ci95_high": 2.2283842356826975
+        },
+        "rmse_improvement": {
+          "mean": 2.9625973171283344,
+          "ci95_low": 2.670922555941233,
+          "ci95_high": 3.244740987783665
+        }
+      }
+    },
+    "verdict": {
+      "status": "improvement_supported",
+      "text": "On 3 date-wise test day(s) the model's MAE is lower than carry-forward by 2.12 min (95% bootstrap interval 2.03 to 2.21). This covers only the available days and should not be generalised."
+    },
+    "horizons": [
+      {
+        "horizon": 1,
+        "n": 43576,
+        "model_mae": 9.830805770062243,
+        "carry_forward_mae": 11.945979438222874,
+        "model_rmse": 17.6727899224714,
+        "carry_forward_rmse": 20.614898069057972,
+        "model_r2": 0.9665469286422147,
+        "carry_forward_r2": 0.9544814781579817
+      },
+      {
+        "horizon": 2,
+        "n": 39381,
+        "model_mae": 14.307119522015936,
+        "carry_forward_mae": 16.874000152357738,
+        "model_rmse": 24.65881261618929,
+        "carry_forward_rmse": 27.38943738583984,
+        "model_r2": 0.9364368918760971,
+        "carry_forward_r2": 0.9215799658182432
+      },
+      {
+        "horizon": 3,
+        "n": 37005,
+        "model_mae": 17.72258469432329,
+        "carry_forward_mae": 20.399837859748683,
+        "model_rmse": 30.775326157547592,
+        "carry_forward_rmse": 33.15334326590301,
+        "model_r2": 0.9025122488774994,
+        "carry_forward_r2": 0.8868643740418494
+      },
+      {
+        "horizon": 4,
+        "n": 34523,
+        "model_mae": 20.6807206089354,
+        "carry_forward_mae": 23.39231816470179,
+        "model_rmse": 36.14207151497735,
+        "carry_forward_rmse": 38.16167278061318,
+        "model_r2": 0.8694514527791708,
+        "carry_forward_r2": 0.8544538345320754
+      },
+      {
+        "horizon": 5,
+        "n": 32159,
+        "model_mae": 23.411315124917287,
+        "carry_forward_mae": 26.070835535930843,
+        "model_rmse": 41.36950171350474,
+        "carry_forward_rmse": 42.945894873683166,
+        "model_r2": 0.8330324182173874,
+        "carry_forward_r2": 0.8200653138507662
+      }
+    ],
+    "v1_comparison": {
+      "note": "Same test rows for all three. Non-origin pairs only (v1 cannot use an origin departure delay). v1 was trained on the older, uncleaned data and fills missing inputs with medians.",
+      "test_day": "2026-10-10",
+      "rows": 9575,
+      "v1_original": {
+        "n": 9575,
+        "mae": 10.930944901938418,
+        "rmse": 19.31182950769072,
+        "r2": 0.9678927035738987
+      },
+      "v2_new_model": {
+        "n": 9575,
+        "mae": 9.137826860044914,
+        "rmse": 15.83471773044557,
+        "r2": 0.9784137326082875
+      },
+      "carry_forward": {
+        "n": 9575,
+        "mae": 11.590078328981724,
+        "rmse": 19.822494277294375,
+        "r2": 0.9661722196005014
+      }
+    }
+  },
+  "limitations": [
+    "Only four days of data (7-10 Oct 2026); the last day is partial. Results cannot be generalised to other days, seasons or years.",
+    "Archive weather is used in training; live use needs a forecast, which will differ.",
+    "Steps after the first are chained from the model's own predictions and are less reliable.",
+    "No yearly or seasonal pattern can be learned from this data."
+  ]
+}
