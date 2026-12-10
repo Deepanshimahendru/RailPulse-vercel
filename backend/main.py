@@ -1,10 +1,12 @@
 """FastAPI adapter for the existing RailPulse Python services."""
 from __future__ import annotations
 import sys
+import json
 from pathlib import Path
 from datetime import date
 from functools import lru_cache
 from typing import Optional
+from fastapi import FastAPI, HTTPException, Query
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -20,19 +22,59 @@ app = FastAPI(title="RailPulse API", version="1.0.0", description="RailPulse his
 origins = [x.strip() for x in __import__('os').getenv('CORS_ORIGINS', '*').split(',')]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
+
 @lru_cache(maxsize=1)
 def data():
     try:
-        return train_service.load_historical()
+        clean_path = ROOT / "data" / "processed" / "railway_clean_test.parquet"
+        clean = pd.read_parquet(clean_path)
+
+        weather = (
+            pd.read_parquet(train_service.config.WEATHER_FILE)
+            if train_service.config.WEATHER_FILE.exists()
+            else None
+        )
+        mapping = (
+            train_service.fe.load_station_mapping()
+            if train_service.config.STATION_STATE_FILE.exists()
+            else None
+        )
+        holiday = (
+            train_service.fe.load_holiday_calendar()
+            if train_service.config.HOLIDAY_CALENDAR_FILE.exists()
+            else None
+        )
+
+        stops, report = train_service.fe.build_stop_features(
+            clean, weather, mapping, holiday
+        )
+
+        return {
+            "stops": stops,
+            "catalog": train_service.build_catalog(stops),
+            "profile": train_service.delay_analysis.station_delay_profile(stops),
+            "build_report": report,
+            "history_days": int(pd.to_datetime(stops["start_date"]).nunique()),
+        }
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"RailPulse data could not be loaded: {exc}")
+        raise HTTPException(
+            status_code=503,
+            detail=f"RailPulse data could not be loaded: {exc}"
+        )
+
 
 @lru_cache(maxsize=1)
 def bundle():
     try:
-        return ps.load_bundle()
+        return ps.load_bundle(
+            model_path=ROOT / "models" / "railpulse_simulated_model.pkl",
+            metadata_path=ROOT / "models" / "railpulse_simulated_metadata.json",
+        )
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Prediction model could not be loaded: {exc}")
+        raise HTTPException(
+            status_code=503,
+            detail=f"Prediction model could not be loaded: {exc}"
+        )
 
 def safe(v):
     if isinstance(v, (list, dict)): return v
@@ -93,3 +135,26 @@ def reports():
     stations=valid.groupby(['station_code','station_name'],dropna=False).arrival_delay_min.agg(['mean','count']).reset_index()
     stations=stations[stations['count']>=5].sort_values('mean',ascending=False).head(12)
     return {"category":records(cats.rename(columns={'arrival_delay_min':'average_delay_min'})),"stations":records(stations.rename(columns={'mean':'average_delay_min','count':'recorded_arrivals'})),"sample_size":len(valid)}
+
+
+@app.get('/api/model-info')
+def model_info():
+    metadata_path = ROOT / "models" / "railpulse_simulated_metadata.json"
+
+    if not metadata_path.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Simulated model metadata not found"
+        )
+
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+
+    return {
+        "model_version": metadata["model_version"],
+        "dataset_type": metadata["dataset_type"],
+        "trained_at": metadata["trained_at"],
+        "algorithm": metadata["algorithm"],
+        "training": metadata["training"],
+        "testing": metadata["testing"],
+        "limitations": metadata["limitations"]
+    }

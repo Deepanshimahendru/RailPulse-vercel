@@ -1,0 +1,62 @@
+{
+  "model_version": "simulated-v1",
+  "dataset_type": "SIMULATED",
+  "trained_at": "2026-12-10T19:46:47",
+  "algorithm": "Existing RailPulse RandomForestRegressor",
+  "target_mode": "delta",
+  "features": {
+    "categorical": [
+      "category",
+      "station_code",
+      "state",
+      "next_station_code",
+      "next_state"
+    ],
+    "numeric": [
+      "seq",
+      "scheduled_arrival_hour",
+      "scheduled_departure_hour",
+      "previous_station_delay",
+      "previous_delay_missing",
+      "current_station_delay",
+      "current_is_origin",
+      "rush_hour_flag",
+      "scheduled_running_time_min",
+      "current_dwell_min",
+      "next_scheduled_arrival_hour",
+      "next_is_destination",
+      "temperature",
+      "humidity",
+      "precipitation",
+      "wind_speed",
+      "weather_missing",
+      "next_temperature",
+      "next_humidity",
+      "next_precipitation",
+      "next_wind_speed",
+      "next_weather_missing"
+    ]
+  },
+  "training": {
+    "source": "365 simulated days",
+    "period": "2025-01-01 to 2025-12-31",
+    "sampling": "Up to 1000 valid pairs per day",
+    "pairs_used": 365000
+  },
+  "testing": {
+    "source": "7 untouched simulated days",
+    "period": "2026-01-01 to 2026-01-07",
+    "pairs_tested": 106660,
+    "metrics": {
+      "n": 106660,
+      "mae": 5.91600427510562,
+      "rmse": 7.343560589416002,
+      "r2": 0.6349438669274872
+    }
+  },
+  "limitations": [
+    "Training and testing data are synthetic, not independently observed railway operations.",
+    "Routes and source templates are reused from the original dataset.",
+    "Evaluation measures performance on simulated patterns only; it does not establish real-world accuracy."
+  ]
+}
