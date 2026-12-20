@@ -4,14 +4,21 @@ import re
 import uuid
 import secrets
 from io import BytesIO
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date, timedelta
+from zoneinfo import ZoneInfo
+from pydantic import BaseModel
 from pathlib import Path
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from supabase import create_client
+import base64
+import hashlib
+import hmac
+from dotenv import load_dotenv
 
+load_dotenv()
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 security = HTTPBasic()
@@ -43,17 +50,36 @@ def get_supabase():
 
 
 def verify_admin(credentials: HTTPBasicCredentials = Depends(security)):
-    username = os.getenv("ADMIN_USERNAME", "")
-    password = os.getenv("ADMIN_PASSWORD", "")
+    username = os.getenv("RAILPULSE_ADMIN_USER", "")
+    stored_hash = os.getenv("RAILPULSE_ADMIN_PASSWORD_HASH", "")
 
-    valid_user = secrets.compare_digest(
-        credentials.username.encode(), username.encode()
-    )
-    valid_password = secrets.compare_digest(
-        credentials.password.encode(), password.encode()
+    valid_user = bool(username) and secrets.compare_digest(
+        credentials.username.encode("utf-8"),
+        username.encode("utf-8")
     )
 
-    if not username or not password or not (valid_user and valid_password):
+    valid_password = False
+
+    try:
+        scheme, iterations, salt_b64, digest_b64 = stored_hash.split("$")
+
+        if scheme == "pbkdf2_sha256":
+            salt = base64.b64decode(salt_b64)
+            expected = base64.b64decode(digest_b64)
+
+            actual = hashlib.pbkdf2_hmac(
+                "sha256",
+                credentials.password.encode("utf-8"),
+                salt,
+                int(iterations)
+            )
+
+            valid_password = hmac.compare_digest(actual, expected)
+
+    except (ValueError, TypeError):
+        valid_password = False
+
+    if not username or not stored_hash or not (valid_user and valid_password):
         raise HTTPException(
             status_code=401,
             detail="Invalid admin credentials",
@@ -292,3 +318,303 @@ def register_data_refresh_callback(callback):
 def refresh_historical_cache():
     if _data_refresh_callback:
         _data_refresh_callback()
+
+# Separate timetable upload workflow.
+# Timetables are stored independently from historical training datasets.
+
+TIMETABLE_COLUMNS = {
+    "train_number",
+    "train_name",
+    "seq",
+    "station_code",
+    "station_name",
+    "scheduled_arrival",
+    "scheduled_departure",
+    "day_offset",
+}
+
+
+def validate_timetable(content: bytes):
+    try:
+        frame = pd.read_csv(BytesIO(content))
+    except Exception:
+        raise HTTPException(400, "Could not read timetable CSV.")
+
+    missing = TIMETABLE_COLUMNS - set(frame.columns)
+
+    if missing:
+        raise HTTPException(
+            400,
+            f"Timetable is missing columns: {sorted(missing)}"
+        )
+
+    if frame.empty:
+        raise HTTPException(400, "Timetable is empty.")
+
+    if len(frame) > MAX_ROWS:
+        raise HTTPException(400, f"Maximum allowed rows: {MAX_ROWS}.")
+
+    required_values = [
+        "train_number", "train_name", "seq",
+        "station_code", "station_name", "day_offset"
+    ]
+
+    if frame[required_values].isna().any().any():
+        raise HTTPException(400, "Some required timetable values are missing.")
+
+    try:
+        frame["seq"] = pd.to_numeric(frame["seq"], errors="raise")
+        frame["day_offset"] = pd.to_numeric(
+            frame["day_offset"], errors="raise"
+        )
+    except Exception:
+        raise HTTPException(400, "seq and day_offset must be numeric.")
+
+    if (frame["seq"] < 1).any() or (frame["day_offset"] < 0).any():
+        raise HTTPException(400, "Invalid sequence or day offset.")
+
+    for column in ["scheduled_arrival", "scheduled_departure"]:
+        values = frame[column].dropna().astype(str)
+        valid = values.str.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d")
+        if not valid.all():
+            raise HTTPException(
+                400,
+                f"{column} must use HH:MM format (or be blank)."
+            )
+
+    frame["station_code"] = frame["station_code"].astype(str).str.strip().str.upper()
+
+    if frame["station_code"].eq("").any():
+        raise HTTPException(400, "Station codes cannot be blank.")
+
+    if frame.duplicated(["train_number", "seq"]).any():
+        raise HTTPException(
+            400,
+            "Duplicate stop sequence found for a train."
+        )
+
+    return frame
+
+
+@router.post("/timetables/upload")
+async def upload_timetable(
+    file: UploadFile = File(...),
+    admin: str = Depends(verify_admin),
+):
+    original_name = Path(file.filename or "").name
+
+    if Path(original_name).suffix.lower() != ".csv":
+        raise HTTPException(400, "Timetable must be a CSV file.")
+
+    content = await file.read(MAX_FILE_SIZE + 1)
+    await file.close()
+
+    if not content:
+        raise HTTPException(400, "Uploaded timetable is empty.")
+
+    if len(content) > MAX_FILE_SIZE:
+        raise HTTPException(413, "Maximum upload size is 50 MB.")
+
+    frame = validate_timetable(content)
+
+    timetable_id = str(uuid.uuid4())
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", original_name)
+    storage_path = f"timetables/{timetable_id}/{safe_name}"
+
+    client = get_supabase()
+    bucket = os.getenv("SUPABASE_BUCKET", "railpulse-datasets")
+
+    try:
+        client.storage.from_(bucket).upload(
+            storage_path,
+            content,
+            file_options={
+                "content-type": "text/csv",
+                "upsert": "false",
+            },
+        )
+
+        client.table("railpulse_timetables").insert({
+            "id": timetable_id,
+            "filename": safe_name,
+            "storage_path": storage_path,
+            "status": "approved",
+            "row_count": int(len(frame)),
+            "train_count": int(frame["train_number"].nunique()),
+            "uploaded_by": admin,
+        }).execute()
+
+    except Exception:
+        import logging
+        logging.exception("Timetable upload failed")
+        raise HTTPException(
+            500,
+            "Timetable could not be saved. Check the timetable table and storage."
+        )
+    return {
+        "message": "Timetable uploaded successfully.",
+        "timetable_id": timetable_id,
+        "rows": int(len(frame)),
+        "trains": int(frame["train_number"].nunique()),
+        "status": "approved",
+    }
+
+# ---------------------------------------------------------
+# Station admin arrival reporting
+# ---------------------------------------------------------
+
+INDIA_TZ = ZoneInfo("Asia/Kolkata")
+
+
+class ArrivalReport(BaseModel):
+    train_number: str
+    journey_date: date
+    station_code: str
+    seq: int
+    actual_arrival: datetime
+
+
+def normalize_train_number(value):
+    value = str(value).strip()
+
+    if value.endswith(".0") and value[:-2].isdigit():
+        value = value[:-2]
+
+    return value
+
+
+@router.post("/timetables/{timetable_id}/arrivals")
+def report_station_arrival(
+    timetable_id: str,
+    report: ArrivalReport,
+    admin: str = Depends(verify_admin),
+):
+    client = get_supabase()
+    bucket = os.getenv("SUPABASE_BUCKET", "railpulse-datasets")
+
+    # 1. Find the approved timetable.
+    timetable_result = (
+        client.table("railpulse_timetables")
+        .select("id, storage_path, status")
+        .eq("id", timetable_id)
+        .limit(1)
+        .execute()
+    )
+
+    if not timetable_result.data:
+        raise HTTPException(404, "Timetable not found.")
+
+    timetable = timetable_result.data[0]
+
+    if timetable["status"] != "approved":
+        raise HTTPException(403, "This timetable is not approved.")
+
+    # 2. Download the timetable CSV.
+    try:
+        content = client.storage.from_(bucket).download(
+            timetable["storage_path"]
+        )
+        frame = validate_timetable(content)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(500, "Could not read the uploaded timetable.")
+
+    # 3. Find the exact train and station sequence.
+    train_number = normalize_train_number(report.train_number)
+    station_code = report.station_code.strip().upper()
+
+    matches = frame[
+        (frame["train_number"].apply(normalize_train_number) == train_number)
+        & (frame["station_code"].astype(str).str.strip().str.upper() == station_code)
+        & (frame["seq"] == report.seq)
+    ]
+
+    if len(matches) == 0:
+        raise HTTPException(
+            404,
+            "Train, station and sequence were not found in this timetable."
+        )
+
+    if len(matches) > 1:
+        raise HTTPException(
+            400,
+            "Multiple matching timetable stops found."
+        )
+
+    stop = matches.iloc[0]
+
+    # 4. Check scheduled arrival.
+    if pd.isna(stop["scheduled_arrival"]):
+        raise HTTPException(
+            400,
+            "This station has no scheduled arrival time."
+        )
+
+    try:
+        scheduled_clock = datetime.strptime(
+            str(stop["scheduled_arrival"]),
+            "%H:%M"
+        ).time()
+
+        scheduled_date = (
+            report.journey_date
+            + timedelta(days=int(stop["day_offset"]))
+        )
+
+        scheduled_dt = datetime.combine(
+            scheduled_date,
+            scheduled_clock,
+            tzinfo=INDIA_TZ
+        )
+
+    except Exception:
+        raise HTTPException(
+            400,
+            "Could not calculate the scheduled arrival time."
+        )
+
+    # 5. Interpret actual arrival in Indian time.
+    actual_dt = report.actual_arrival
+
+    if actual_dt.tzinfo is None:
+        actual_dt = actual_dt.replace(tzinfo=INDIA_TZ)
+    else:
+        actual_dt = actual_dt.astimezone(INDIA_TZ)
+
+    # 6. Calculate delay in minutes.
+    delay_minutes = int(round(
+        (actual_dt - scheduled_dt).total_seconds() / 60
+    ))
+
+    # 7. Save the report. Never overwrite previous reports.
+    try:
+        result = client.table("railpulse_station_arrivals").insert({
+            "timetable_id": timetable_id,
+            "train_number": train_number,
+            "journey_date": report.journey_date.isoformat(),
+            "station_code": station_code,
+            "actual_arrival": actual_dt.isoformat(),
+            "scheduled_arrival": scheduled_dt.isoformat(),
+            "delay_minutes": delay_minutes,
+            "reported_by": admin,
+        }).execute()
+
+    except Exception:
+        import logging
+        logging.exception("Station arrival report failed")
+        raise HTTPException(
+            500,
+            "Arrival report could not be saved."
+        )
+
+    return {
+        "message": "Station arrival reported successfully.",
+        "train_number": train_number,
+        "station_code": station_code,
+        "sequence": report.seq,
+        "scheduled_arrival": scheduled_dt.isoformat(),
+        "actual_arrival": actual_dt.isoformat(),
+        "delay_minutes": delay_minutes,
+        "reported_by": admin,
+    }

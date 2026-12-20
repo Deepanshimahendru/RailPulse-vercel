@@ -18,9 +18,8 @@ except Exception:  # pragma: no cover
     go = None
 
 
-# --------------------------------------------------------------------------
 # Streamlit wrappers (newer Streamlit uses width="stretch", older use_container_width)
-# --------------------------------------------------------------------------
+
 def _stretch_call(func, *args, **kwargs):
     try:
         return func(*args, width="stretch", **kwargs)
@@ -50,9 +49,7 @@ def download(label, data, file_name, mime, key):
     return _stretch_call(st.download_button, label, data=data, file_name=file_name, mime=mime, key=key)
 
 
-# --------------------------------------------------------------------------
 # HTML blocks
-# --------------------------------------------------------------------------
 def esc(value) -> str:
     return html.escape("" if value is None else str(value))
 
@@ -113,9 +110,9 @@ def alert_tag(kind: str) -> str:
     return f'<span class="rp-tag {esc(kind)}">{labels.get(kind, kind)}</span>'
 
 
-# --------------------------------------------------------------------------
+
 # Charts
-# --------------------------------------------------------------------------
+
 def _naive(series):
     s = pd.to_datetime(series)
     if getattr(s.dt, "tz", None) is not None:
