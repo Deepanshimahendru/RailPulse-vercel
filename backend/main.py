@@ -3,6 +3,7 @@
 import sys
 import json
 import os
+import io
 from pathlib import Path
 from datetime import date, datetime, timedelta
 from functools import lru_cache
@@ -48,10 +49,54 @@ app.add_middleware(
 
 
 @lru_cache(maxsize=1)
+
+@lru_cache(maxsize=1)
 def data():
     try:
         clean_path = ROOT / "data" / "simulated" / "processed" / "simulated_train_stops.parquet"
-        clean = pd.read_parquet(clean_path)
+
+        if clean_path.exists():
+            clean = pd.read_parquet(clean_path)
+        else:
+            supabase = get_supabase()
+            bucket = os.getenv("SUPABASE_BUCKET", "railpulse-datasets")
+            folder = "historical_train_stops"
+
+            storage = supabase.storage.from_(bucket)
+            frames = []
+            offset = 0
+
+            while True:
+                files = storage.list(
+                    folder,
+                    {"limit": 100, "offset": offset}
+                )
+
+                if not files:
+                    break
+
+                for file in files:
+                    name = file.get("name", "")
+                    if not name.endswith(".parquet"):
+                        continue
+
+                    object_path = f"{folder}/{name}"
+                    response = storage.download(object_path)
+                    frames.append(
+                        pd.read_parquet(io.BytesIO(response))
+                    )
+
+                offset += len(files)
+
+                if len(files) < 100:
+                    break
+
+            if not frames:
+                raise ValueError(
+                    "No historical Parquet files found in Supabase."
+                )
+
+            clean = pd.concat(frames, ignore_index=True)
 
         approved_frames = load_approved_frames()
         if approved_frames:
@@ -60,6 +105,7 @@ def data():
 
         weather_path = ROOT / "data" / "simulated" / "processed" / "simulated_weather_hourly.parquet"
         weather = pd.read_parquet(weather_path) if weather_path.exists() else None
+
         mapping = (
             train_service.fe.load_station_mapping()
             if train_service.config.STATION_STATE_FILE.exists()
@@ -70,7 +116,11 @@ def data():
             if train_service.config.HOLIDAY_CALENDAR_FILE.exists()
             else None
         )
-        stops, report = train_service.fe.build_stop_features(clean, weather, mapping, holiday)
+
+        stops, report = train_service.fe.build_stop_features(
+            clean, weather, mapping, holiday
+        )
+
         return {
             "stops": stops,
             "catalog": train_service.build_catalog(stops),
@@ -78,9 +128,12 @@ def data():
             "build_report": report,
             "history_days": int(pd.to_datetime(stops["start_date"]).nunique()),
         }
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"RailPulse data could not be loaded: {exc}")
 
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"RailPulse data could not be loaded: {exc}"
+        )
 
 register_data_refresh_callback(data.cache_clear)
 
