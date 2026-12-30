@@ -553,7 +553,7 @@ async function loadArrivalReports(token: string) {
         style={{ display: 'block', marginTop: 5, maxWidth: 110 }}
       >
         <option value="All">All trains</option>
-        {[...new Set(arrivalReports.map(r => r.train_number))].map(train => (
+        {arrivalReports.map(r => r.train_number).filter((value, index, array) => array.indexOf(value) === index).map(train => (
           <option key={train} value={train}>{train}</option>
         ))}
       </select>
@@ -567,8 +567,7 @@ async function loadArrivalReports(token: string) {
         style={{ display: 'block', marginTop: 5, maxWidth: 130 }}
       >
         <option value="All">All dates</option>
-        {[...new Set(arrivalReports.map(r => r.journey_date))].sort().reverse().map(date => (
-          <option key={date} value={date}>{date}</option>
+{arrivalReports.map(r => r.journey_date).filter((value, index, array) => array.indexOf(value) === index).sort().reverse().map(date => (          <option key={date} value={date}>{date}</option>
         ))}
       </select>
     </th>
@@ -581,8 +580,7 @@ async function loadArrivalReports(token: string) {
         style={{ display: 'block', marginTop: 5, maxWidth: 110 }}
       >
         <option value="All">All stations</option>
-        {[...new Set(arrivalReports.map(r => r.station_code))].map(station => (
-          <option key={station} value={station}>{station}</option>
+{arrivalReports.map(r => r.station_code).filter((value, index, array) => array.indexOf(value) === index).map(station => (          <option key={station} value={station}>{station}</option>
         ))}
       </select>
     </th>
