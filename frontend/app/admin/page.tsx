@@ -1,34 +1,31 @@
 
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  CheckCircle2,
   FileUp,
   LogOut,
-  RefreshCw,
   ShieldCheck,
   TrainFront,
-  XCircle
+  Activity
 } from 'lucide-react';
-
+type ArrivalReport = {
+  timetable_id: string;
+  train_number: string;
+  journey_date: string;
+  station_code: string;
+  scheduled_arrival: string;
+  actual_arrival: string;
+  delay_minutes: number;
+  reported_by: string;
+  created_at: string;
+};
 const API = (
   process.env.NEXT_PUBLIC_ADMIN_API_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
-  'http://localhost:8000'
+  'http://localhost:8002'
 ).replace(/\/$/, '');
-
-type Dataset = {
-  id: string;
-  filename: string;
-  status: string;
-  row_count: number;
-  date_from: string | null;
-  date_to: string | null;
-  uploaded_by?: string;
-  created_at: string;
-};
 
 async function readResponse(response: Response) {
   const data = await response.json().catch(() => ({}));
@@ -43,46 +40,48 @@ async function readResponse(response: Response) {
 }
 
 export default function AdminPage() {
+  const [arrivalReports, setArrivalReports] = useState<ArrivalReport[]>([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [trainFilter, setTrainFilter] = useState('All');
+  const [dateFilter, setDateFilter] = useState('All');
+  const [stationFilter, setStationFilter] = useState('All');
+
+  const filteredReports = arrivalReports.filter(report =>
+  (trainFilter === 'All' || report.train_number === trainFilter) &&
+  (dateFilter === 'All' || report.journey_date === dateFilter) &&
+  (stationFilter === 'All' || report.station_code === stationFilter)
+  );
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [auth, setAuth] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+
   const [timetableFile, setTimetableFile] = useState<File | null>(null);
-  const [datasets, setDatasets] = useState<Dataset[]>([]);
+  const [operationalFile, setOperationalFile] = useState<File | null>(null);
+
+  const [timetableId, setTimetableId] = useState('');
+
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+async function loadArrivalReports(token: string) {
+  setReportsLoading(true);
 
-  async function loadPending(token = auth) {
-    if (!token) return;
+  try {
+    const response = await fetch(`${API}/api/admin/arrivals`, {
+      headers: { Authorization: `Basic ${token}` },
+      cache: 'no-store'
+    });
 
-    setBusy(true);
-    setError('');
-
-    try {
-      const response = await fetch(
-        `${API}/api/admin/datasets/pending`,
-        {
-          headers: {
-            Authorization: `Basic ${token}`
-          },
-          cache: 'no-store'
-        }
-      );
-
-      const data = await readResponse(response);
-      setDatasets(data);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Could not load pending datasets.'
-      );
-    } finally {
-      setBusy(false);
-    }
+    const data = await readResponse(response);
+    setArrivalReports(data.reports || []);
+  } catch (err) {
+    setError(
+      err instanceof Error ? err.message : 'Could not load arrival reports.'
+    );
+  } finally {
+    setReportsLoading(false);
   }
-
+}
   async function login(e: React.FormEvent) {
     e.preventDefault();
 
@@ -103,62 +102,14 @@ export default function AdminPage() {
         }
       );
 
-      const data = await readResponse(response);
+      await readResponse(response);
 
       setAuth(token);
-      setDatasets(data);
+      await loadArrivalReports(token);
       setMessage('Admin login successful.');
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Login failed.'
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function uploadDataset(e: React.FormEvent) {
-    e.preventDefault();
-
-    if (!file || !auth) return;
-
-    setBusy(true);
-    setError('');
-    setMessage('');
-
-    try {
-      const body = new FormData();
-      body.append('file', file);
-
-      const response = await fetch(
-        `${API}/api/admin/datasets/upload`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${auth}`
-          },
-          body
-        }
-      );
-
-      const data = await readResponse(response);
-
-      setMessage(
-        data.message || 'Dataset uploaded and waiting for approval.'
-      );
-
-      setFile(null);
-
-      const picker = document.getElementById(
-        'dataset-file'
-      ) as HTMLInputElement | null;
-
-      if (picker) picker.value = '';
-
-      await loadPending(auth);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Upload failed.'
       );
     } finally {
       setBusy(false);
@@ -191,8 +142,9 @@ export default function AdminPage() {
 
       const data = await readResponse(response);
 
+      setTimetableId(data.timetable_id);
       setMessage(
-        `${data.message} ${data.trains} trains and ${data.rows} stops uploaded.`
+        `${data.message} ${data.trains} trains and ${data.rows} stops uploaded. Timetable ID: ${data.timetable_id}`
       );
 
       setTimetableFile(null);
@@ -213,39 +165,60 @@ export default function AdminPage() {
     }
   }
 
-  async function reviewDataset(
-    id: string,
-    action: 'approve' | 'reject'
-  ) {
-    if (!auth) return;
+  async function uploadOperational(e: React.FormEvent) {
+    e.preventDefault();
+
+    if (!operationalFile || !auth || !timetableId.trim()) return;
 
     setBusy(true);
     setError('');
     setMessage('');
 
     try {
+      const body = new FormData();
+      body.append('file', operationalFile);
+
       const response = await fetch(
-        `${API}/api/admin/datasets/${id}/${action}`,
+        `${API}/api/admin/timetables/${encodeURIComponent(
+          timetableId.trim()
+        )}/arrivals/upload`,
         {
           method: 'POST',
           headers: {
             Authorization: `Basic ${auth}`
-          }
+          },
+          body
         }
       );
 
       const data = await readResponse(response);
 
       setMessage(
-        data.message || `Dataset ${action}d successfully.`
+        `${data.message} Saved: ${data.saved}. Failed: ${data.failed}.`
       );
 
-      await loadPending(auth);
+      if (data.failed > 0) {
+        setError(
+          (data.errors || [])
+            .map((item: { row: number; error: string }) =>
+              `Row ${item.row}: ${item.error}`
+            )
+            .join(' | ')
+        );
+      }
+
+      setOperationalFile(null);
+
+      const picker = document.getElementById(
+        'operational-file'
+      ) as HTMLInputElement | null;
+
+      if (picker) picker.value = '';
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : `Could not ${action} dataset.`
+          : 'Operational upload failed.'
       );
     } finally {
       setBusy(false);
@@ -256,9 +229,9 @@ export default function AdminPage() {
     setAuth('');
     setUsername('');
     setPassword('');
-    setFile(null);
     setTimetableFile(null);
-    setDatasets([]);
+    setOperationalFile(null);
+    setTimetableId('');
     setMessage('');
     setError('');
   }
@@ -307,7 +280,7 @@ export default function AdminPage() {
             Private admin area
           </div>
           <div className="sidefoot">
-            Dataset upload and review
+            Operational data management
             <br />
             RailPulse administration
           </div>
@@ -331,11 +304,20 @@ export default function AdminPage() {
           )}
         </header>
 
-        <div className="content">
-          <div className="eyebrow">DATASET MANAGEMENT</div>
+        <div
+  className="content"
+  style={{
+    width: '100%',
+    maxWidth: 1050,
+    margin: '0 auto',
+    boxSizing: 'border-box'
+  }}
+>
+          <div className="eyebrow">RAILWAY DATA MANAGEMENT</div>
           <h1>Admin portal</h1>
+
           <p className="subtitle">
-            Manage historical datasets and train timetables separately.
+            Manage train timetables and incoming operational arrival reports.
           </p>
 
           {!auth ? (
@@ -352,54 +334,47 @@ export default function AdminPage() {
               <div className="eyebrow">SECURE ACCESS</div>
               <h2 style={{ marginBottom: 24 }}>Admin login</h2>
 
-              <div style={{ width: '100%' }}>
-                <label
-                  htmlFor="admin-username"
-                  style={{ display: 'block', fontWeight: 600 }}
-                >
-                  Username
-                </label>
+              <label
+                htmlFor="admin-username"
+                style={{ display: 'block', fontWeight: 600 }}
+              >
+                Username
+              </label>
 
-                <input
-                  id="admin-username"
-                  type="text"
-                  value={username}
-                  onChange={e => setUsername(e.target.value)}
-                  autoComplete="username"
-                  placeholder="Enter admin username"
-                  required
-                  style={fieldStyle}
-                />
-              </div>
+              <input
+                id="admin-username"
+                type="text"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                autoComplete="username"
+                placeholder="Enter admin username"
+                required
+                style={fieldStyle}
+              />
 
-              <div style={{ width: '100%' }}>
-                <label
-                  htmlFor="admin-password"
-                  style={{ display: 'block', fontWeight: 600 }}
-                >
-                  Password
-                </label>
+              <label
+                htmlFor="admin-password"
+                style={{ display: 'block', fontWeight: 600 }}
+              >
+                Password
+              </label>
 
-                <input
-                  id="admin-password"
-                  type="password"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="Enter admin password"
-                  required
-                  style={fieldStyle}
-                />
-              </div>
+              <input
+                id="admin-password"
+                type="password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                autoComplete="current-password"
+                placeholder="Enter admin password"
+                required
+                style={fieldStyle}
+              />
 
               <button
                 className="primary"
                 type="submit"
                 disabled={busy}
-                style={{
-                  marginTop: 4,
-                  minWidth: 130
-                }}
+                style={{ marginTop: 4, minWidth: 130 }}
               >
                 {busy ? 'Signing in…' : 'Sign in'}
                 <ShieldCheck size={16} />
@@ -416,10 +391,6 @@ export default function AdminPage() {
                   <div>
                     <div className="eyebrow">TRAIN SCHEDULES</div>
                     <h2>Upload timetable</h2>
-                    <p>
-                      Upload train routes and scheduled station timings
-                      separately from historical datasets.
-                    </p>
                   </div>
 
                   <div className="roundicon">
@@ -456,148 +427,231 @@ export default function AdminPage() {
               <div className="panel" style={{ marginTop: 20 }}>
                 <div className="paneltop">
                   <div>
-                    <div className="eyebrow">NEW DATASET</div>
-                    <h2>Upload CSV or Parquet</h2>
-                    <p>
-                      Files are stored privately and enter the pending
-                      review queue.
-                    </p>
+                    <div className="eyebrow">INCOMING RAILWAY DATA</div>
+                    <h2>Upload operational arrivals</h2>
                   </div>
 
                   <div className="roundicon">
-                    <FileUp />
+                    <Activity />
                   </div>
                 </div>
 
-                <form onSubmit={uploadDataset}>
+                <form onSubmit={uploadOperational}>
+                  <label
+                    htmlFor="timetable-id"
+                    style={{ display: 'block', fontWeight: 350 }}
+                  >
+                    Approved timetable ID
+                  </label>
+
                   <input
-                    id="dataset-file"
+                    id="timetable-id"
+                    type="text"
+                    value={timetableId}
+                    onChange={e => setTimetableId(e.target.value)}
+                    placeholder="Timetable ID returned after upload"
+                    required
+                    style={fieldStyle}
+                  />
+
+                  <label
+                    htmlFor="operational-file"
+                    style={{ display: 'block', fontWeight: 600 }}
+                  >
+
+                  </label>
+
+                  <input
+                    id="operational-file"
                     type="file"
-                    accept=".csv,.parquet"
+                    accept=".csv"
                     onChange={e =>
-                      setFile(e.target.files?.[0] || null)
+                      setOperationalFile(e.target.files?.[0] || null)
                     }
                     required
                   />
-
-                  <p className="fineprint">
-                    Maximum file size: 50 MB. The dataset must contain
-                    the required RailPulse columns.
+                    <p>
+                    CSV only. Maximum file size: 50 MB.
                   </p>
-
                   <button
                     className="primary"
                     type="submit"
-                    disabled={busy || !file}
+                    disabled={
+                      busy || !operationalFile || !timetableId.trim()
+                    }
                   >
-                    {busy ? 'Please wait…' : 'Upload dataset'}
+                    {busy ? 'Please wait…' : 'Upload operational data'}
                     <FileUp size={16} />
                   </button>
                 </form>
               </div>
-
-              <div className="panel" style={{ marginTop: 20 }}>
-                <div className="paneltop">
-                  <div>
-                    <div className="eyebrow">REVIEW QUEUE</div>
-                    <h2>Pending datasets</h2>
-                    <p>
-                      {datasets.length} dataset(s) waiting for review.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="iconbtn"
-                    onClick={() => loadPending()}
-                    disabled={busy}
-                    aria-label="Refresh queue"
-                  >
-                    <RefreshCw size={18} />
-                  </button>
-                </div>
-
-                {datasets.length === 0 ? (
-                  <p className="subtitle">
-                    No pending datasets right now.
-                  </p>
-                ) : (
-                  <div className="tablewrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>File</th>
-                          <th>Rows</th>
-                          <th>Date range</th>
-                          <th>Uploaded</th>
-                          <th>Review</th>
-                        </tr>
-                      </thead>
-
-                      <tbody>
-                        {datasets.map(d => (
-                          <tr key={d.id}>
-                            <td>
-                              <b>{d.filename}</b>
-                              <small>{d.id}</small>
-                            </td>
-
-                            <td>
-                              {Number(d.row_count).toLocaleString('en-IN')}
-                            </td>
-
-                            <td>
-                              {d.date_from || '—'} to {d.date_to || '—'}
-                            </td>
-
-                            <td>
-                              {d.created_at
-                                ? new Date(d.created_at).toLocaleString('en-IN')
-                                : '—'}
-                            </td>
-
-                            <td>
-                              <div className="datechoose">
-                                <button
-                                  type="button"
-                                  className="primary"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    reviewDataset(d.id, 'approve')
-                                  }
-                                >
-                                  <CheckCircle2 size={15} />
-                                  Approve
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="iconbtn"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    reviewDataset(d.id, 'reject')
-                                  }
-                                  aria-label="Reject dataset"
-                                >
-                                  <XCircle size={17} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
             </>
           )}
+<section
+  style={{
+    marginTop: 28,
+    padding: 22,
+    background: '#fff',
+    border: '1px solid #e2e8f0',
+    borderRadius: 14
+  }}
+>{auth && (
+  <div style={{
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginBottom: 18
+  }}>
+    <div>
+      <h2 style={{ margin: 0, fontSize: 20 }}>
+        Uploaded Station Arrival Reports
+      </h2>
+      <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: 13 }}>
+        {arrivalReports.length} reports available
+      </p>
+    </div>
 
-          {message && (
-            <div className="status" style={{ marginTop: 16 }}>
-              {message}
-            </div>
-          )}
+    <button
+      type="button"
+      onClick={() => loadArrivalReports(auth)}
+      disabled={reportsLoading}
+      style={{
+        padding: '10px 16px',
+        border: 'none',
+        borderRadius: 8,
+        background: '#1d4ed8',
+        color: '#fff',
+        cursor: 'pointer',
+        fontWeight: 600
+      }}
+    >
+      {reportsLoading ? 'Loading...' : '↻ Refresh Reports'}
+    </button>
+  </div>
+)}
+  {reportsLoading ? (
+    <p>Loading arrival reports...</p>
+  ) : arrivalReports.length === 0 ? (
+    <p style={{ color: '#64748b' }}>No arrival reports found.</p>
+  ) : (
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{
+        width: '100%',
+        borderCollapse: 'collapse',
+        fontSize: 13,
+        minWidth: 850
+      }}>
+        <thead>
+  <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
+    <th style={{ padding: 12, borderBottom: '1px solid #e2e8f0' }}>
+      Train
+      <select
+        value={trainFilter}
+        onChange={(e) => setTrainFilter(e.target.value)}
+        style={{ display: 'block', marginTop: 5, maxWidth: 110 }}
+      >
+        <option value="All">All trains</option>
+        {[...new Set(arrivalReports.map(r => r.train_number))].map(train => (
+          <option key={train} value={train}>{train}</option>
+        ))}
+      </select>
+    </th>
+
+    <th style={{ padding: 12, borderBottom: '1px solid #e2e8f0' }}>
+      Journey Date
+      <select
+        value={dateFilter}
+        onChange={(e) => setDateFilter(e.target.value)}
+        style={{ display: 'block', marginTop: 5, maxWidth: 130 }}
+      >
+        <option value="All">All dates</option>
+        {[...new Set(arrivalReports.map(r => r.journey_date))].sort().reverse().map(date => (
+          <option key={date} value={date}>{date}</option>
+        ))}
+      </select>
+    </th>
+
+    <th style={{ padding: 12, borderBottom: '1px solid #e2e8f0' }}>
+      Station
+      <select
+        value={stationFilter}
+        onChange={(e) => setStationFilter(e.target.value)}
+        style={{ display: 'block', marginTop: 5, maxWidth: 110 }}
+      >
+        <option value="All">All stations</option>
+        {[...new Set(arrivalReports.map(r => r.station_code))].map(station => (
+          <option key={station} value={station}>{station}</option>
+        ))}
+      </select>
+    </th>
+
+    {['Scheduled Arrival', 'Actual Arrival', 'Delay (min)', 'Reported By'].map(heading => (
+      <th key={heading} style={{
+        padding: 12,
+        borderBottom: '1px solid #e2e8f0',
+        whiteSpace: 'nowrap'
+      }}>
+        {heading}
+      </th>
+    ))}
+  </tr>
+</thead>
+
+        <tbody>
+          {filteredReports.map((report, index) => (
+            <tr key={`${report.timetable_id}-${report.journey_date}-${report.station_code}-${index}`}>
+              <td style={{ padding: 12, borderBottom: '1px solid #e2e8f0' }}>
+                {report.train_number}
+              </td>
+              <td style={{ padding: 12, borderBottom: '1px solid #e2e8f0' }}>
+                {report.journey_date}
+              </td>
+              <td style={{ padding: 12, borderBottom: '1px solid #e2e8f0' }}>
+                {report.station_code}
+              </td>
+              <td style={{ padding: 12, borderBottom: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>
+                {new Date(report.scheduled_arrival).toLocaleString('en-IN')}
+              </td>
+              <td style={{ padding: 12, borderBottom: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>
+                {new Date(report.actual_arrival).toLocaleString('en-IN')}
+              </td>
+              <td style={{
+                padding: 12,
+                borderBottom: '1px solid #e2e8f0',
+                fontWeight: 600,
+                color: report.delay_minutes > 0 ? '#dc2626' : '#16a34a'
+              }}>
+                {report.delay_minutes}
+              </td>
+              <td style={{ padding: 12, borderBottom: '1px solid #e2e8f0' }}>
+                {report.reported_by}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )}
+</section>
+         {message && (
+  <div
+    className="status"
+    style={{
+      marginTop: 16,
+      padding: '12px 16px',
+      background: '#dcfce7',
+      color: '#166534',
+      border: '1px solid #86efac',
+      borderRadius: 8,
+      fontWeight: 600,
+      fontSize: 14
+    }}
+  >
+    ✓ {message}
+  </div>
+)}
 
           {error && (
             <div className="errorbox" style={{ marginTop: 16 }}>
@@ -606,7 +660,7 @@ export default function AdminPage() {
           )}
 
           <footer>
-            RailPulse <span>·</span> Private dataset administration
+            RailPulse <span>·</span> Private data administration
           </footer>
         </div>
       </section>

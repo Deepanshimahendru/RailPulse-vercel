@@ -618,3 +618,202 @@ def report_station_arrival(
         "delay_minutes": delay_minutes,
         "reported_by": admin,
     }
+
+class BulkArrivalUpload(BaseModel):
+    timetable_id: str
+
+
+@router.post("/timetables/{timetable_id}/arrivals/upload")
+async def upload_arrivals_csv(
+    timetable_id: str,
+    file: UploadFile = File(...),
+    admin: str = Depends(verify_admin),
+):
+    filename = Path(file.filename or "").name
+
+    if Path(filename).suffix.lower() != ".csv":
+        raise HTTPException(400, "Operational data must be a CSV file.")
+
+    content = await file.read(MAX_FILE_SIZE + 1)
+    await file.close()
+
+    if not content:
+        raise HTTPException(400, "Uploaded CSV is empty.")
+
+    if len(content) > MAX_FILE_SIZE:
+        raise HTTPException(413, "Maximum upload size is 50 MB.")
+
+    try:
+        frame = pd.read_csv(BytesIO(content))
+    except Exception:
+        raise HTTPException(400, "Could not read operational CSV.")
+
+    required = {
+        "train_number",
+        "journey_date",
+        "station_code",
+        "seq",
+        "actual_arrival",
+    }
+
+    missing = required - set(frame.columns)
+
+    if missing:
+        raise HTTPException(
+            400,
+            f"Operational CSV is missing columns: {sorted(missing)}"
+        )
+
+    if frame.empty or len(frame) > MAX_ROWS:
+        raise HTTPException(400, "CSV is empty or exceeds the row limit.")
+
+    client = get_supabase()
+    bucket = os.getenv("SUPABASE_BUCKET", "railpulse-datasets")
+
+    timetable_result = (
+        client.table("railpulse_timetables")
+        .select("id, storage_path, status")
+        .eq("id", timetable_id)
+        .limit(1)
+        .execute()
+    )
+
+    if not timetable_result.data:
+        raise HTTPException(404, "Timetable not found.")
+
+    timetable = timetable_result.data[0]
+
+    if timetable["status"] != "approved":
+        raise HTTPException(403, "Timetable is not approved.")
+
+    try:
+        timetable_content = client.storage.from_(bucket).download(
+            timetable["storage_path"]
+        )
+        timetable_frame = validate_timetable(timetable_content)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(500, "Could not read approved timetable.")
+
+    saved = 0
+    errors = []
+
+    for index, row in frame.iterrows():
+        try:
+            report = ArrivalReport(
+                train_number=str(row["train_number"]),
+                journey_date=pd.to_datetime(
+                    row["journey_date"], errors="raise"
+                ).date(),
+                station_code=str(row["station_code"]).strip().upper(),
+                seq=int(row["seq"]),
+                actual_arrival=pd.to_datetime(
+                    row["actual_arrival"], errors="raise"
+                ).to_pydatetime(),
+            )
+
+            train_number = normalize_train_number(report.train_number)
+            station_code = report.station_code
+
+            matches = timetable_frame[
+                (
+                    timetable_frame["train_number"].apply(
+                        normalize_train_number
+                    ) == train_number
+                )
+                & (
+                    timetable_frame["station_code"].astype(str).str.strip().str.upper()
+                    == station_code
+                )
+                & (
+                    pd.to_numeric(timetable_frame["seq"], errors="coerce")
+                    == report.seq
+                )
+            ]
+
+            if len(matches) != 1:
+                raise ValueError("Train, station and sequence do not match timetable.")
+
+            stop = matches.iloc[0]
+
+            if pd.isna(stop["scheduled_arrival"]):
+                raise ValueError("Station has no scheduled arrival.")
+
+            scheduled_clock = datetime.strptime(
+                str(stop["scheduled_arrival"]), "%H:%M"
+            ).time()
+
+            scheduled_date = report.journey_date + timedelta(
+                days=int(stop["day_offset"])
+            )
+
+            scheduled_dt = datetime.combine(
+                scheduled_date, scheduled_clock, tzinfo=INDIA_TZ
+            )
+
+            actual_dt = report.actual_arrival
+
+            if actual_dt.tzinfo is None:
+                actual_dt = actual_dt.replace(tzinfo=INDIA_TZ)
+            else:
+                actual_dt = actual_dt.astimezone(INDIA_TZ)
+
+            delay_minutes = int(round(
+                (actual_dt - scheduled_dt).total_seconds() / 60
+            ))
+
+            client.table("railpulse_station_arrivals").insert({
+                "timetable_id": timetable_id,
+                "train_number": train_number,
+                "journey_date": report.journey_date.isoformat(),
+                "station_code": station_code,
+                "actual_arrival": actual_dt.isoformat(),
+                "scheduled_arrival": scheduled_dt.isoformat(),
+                "delay_minutes": delay_minutes,
+                "reported_by": admin,
+            }).execute()
+
+            saved += 1
+
+        except Exception as exc:
+            errors.append({
+                "row": int(index) + 2,
+                "error": str(exc),
+            })
+
+    return {
+        "message": "Operational CSV processed.",
+        "saved": saved,
+        "failed": len(errors),
+        "errors": errors[:20],
+    }
+
+@router.get("/arrivals")
+def list_arrival_reports(admin: str = Depends(verify_admin)):
+    try:
+        client = get_supabase()
+
+        result = (
+            client.table("railpulse_station_arrivals")
+            .select(
+                "timetable_id, train_number, journey_date, "
+                "station_code, scheduled_arrival, actual_arrival, "
+                "delay_minutes, reported_by, created_at"
+            )
+            .order("created_at", desc=True)
+            .limit(500)
+            .execute()
+        )
+
+        return {
+            "status": "ok",
+            "count": len(result.data or []),
+            "reports": result.data or [],
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503,
+            f"Could not load station arrival reports: {exc}",
+        )

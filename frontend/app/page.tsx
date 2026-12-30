@@ -10,7 +10,7 @@ import {
   CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
 
-const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001').replace(/\/$/, '');
+const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8002').replace(/\/$/, '');
 
 type Train = {
   train_number: string;
@@ -70,6 +70,7 @@ export default function Home() {
   const [historicalDates, setHistoricalDates] = useState<string[]>([]);
   const [operationalDates, setOperationalDates] = useState<string[]>([]);
   const [timetableByDate, setTimetableByDate] = useState<Record<string, string>>({});
+  const [holidayDates, setHolidayDates] = useState<Record<string, string>>({});
   const [journeyDate, setJourneyDate] = useState('');
   const [visibleMonth, setVisibleMonth] = useState(new Date());
 
@@ -165,6 +166,7 @@ export default function Home() {
       setHistoricalDates(availability.historical_dates || []);
       setOperationalDates(availability.operational_dates || []);
       setTimetableByDate(availability.timetable_by_date || {});
+      setHolidayDates(availability.holiday_dates || {});
 
       if (sortedDates.length) {
         const latest = sortedDates[sortedDates.length - 1];
@@ -531,6 +533,7 @@ export default function Home() {
 
                       const available = availableDates.has(key);
                       const selected = journeyDate === key;
+                      const holidayName = holidayDates[key];
 
                       return (
                         <button
@@ -541,16 +544,19 @@ export default function Home() {
                             'calendarday',
                             !inMonth ? 'outside' : '',
                             !available ? 'unavailable' : (operationalDates.includes(key) ? 'selected' : 'available'),
-                            selected ? 'selected' : ''
+                            selected ? 'active-date' : ''
                           ].filter(Boolean).join(' ')}
                           title={
                             available
                               ? `Journey available on ${key}`
                               : 'No journey available on this date'
                           }
-                        >
-                          {d.getDate()}
-                        </button>
+                       >
+  <span>{d.getDate()}</span>
+  {holidayName && (
+    <span className="holiday-mark" title={holidayName}>H</span>
+  )}
+</button>
                       );
                     })}
                   </div>
@@ -611,6 +617,77 @@ export default function Home() {
                       ))}</tbody>
                     </table>
                   </div>
+                  <h3 className="sectiontitle">Journey delay progression</h3>
+<p className="fineprint">
+  Latest station delay and predicted delays at upcoming stations,
+  compared with the on-time schedule.
+</p>
+
+<div style={{ width: '100%', height: 280 }}>
+  <ResponsiveContainer width="100%" height="100%">
+    <LineChart
+      data={[
+        {
+          station_name:
+            operationalPrediction.as_of?.station_name ||
+            operationalPrediction.latest_reported_station,
+          delay_min: Number(
+            operationalPrediction.as_of?.delay_min ??
+            operationalPrediction.latest_reported_delay_min
+          ),
+          scheduled_delay_min: 0
+        },
+        ...(operationalPrediction.upcoming || []).map((p: any) => ({
+          station_name: p.station_name,
+          delay_min:
+            p.predicted_delay_min == null
+              ? null
+              : Number(p.predicted_delay_min),
+          scheduled_delay_min: 0
+        }))
+      ]}
+      margin={{ top: 15, right: 20, left: 5, bottom: 45 }}
+    >
+      <CartesianGrid
+        strokeDasharray="3 3"
+        vertical={false}
+        stroke="var(--grid)"
+      />
+      <XAxis
+        dataKey="station_name"
+        angle={-25}
+        textAnchor="end"
+        interval={0}
+        height={65}
+        tick={{ fill: 'var(--muted)', fontSize: 11 }}
+      />
+      <YAxis
+        label={{
+          value: 'Delay (minutes)',
+          angle: -90,
+          position: 'insideLeft'
+        }}
+      />
+      <Tooltip />
+      <Line
+        type="monotone"
+        dataKey="delay_min"
+        name="Reported / predicted delay"
+        stroke="#27866f"
+        strokeWidth={3}
+        dot={{ r: 5 }}
+      />
+      <Line
+        type="monotone"
+        dataKey="scheduled_delay_min"
+        name="Scheduled (on time)"
+        stroke="#888888"
+        strokeDasharray="5 5"
+        dot={false}
+      />
+    </LineChart>
+  </ResponsiveContainer>
+</div>
                   {operationalPrediction.weather_note && <p className="fineprint">{operationalPrediction.weather_note}</p>}
                 </div>
               )}
@@ -829,6 +906,7 @@ export default function Home() {
                                 <th>Estimated arrival</th>
                                 <th>Estimated delay</th>
                                 <th>Alert</th>
+                                <th>Weather</th>
                               </tr>
                             </thead>
 
@@ -858,6 +936,14 @@ export default function Home() {
                                           ? '⚑ Monitor'
                                           : '✓ Low delay'}
                                   </td>
+                                  <td>
+  {p.precipitation != null && p.precipitation > 0
+    ? <span className="alertpill">🌧 Rain</span>
+    : '—'}
+  {p.temperature != null && (
+    <small>{p.temperature}°C</small>
+  )}
+</td>
                                 </tr>
                               ))}
                             </tbody>

@@ -1,1 +1,50 @@
-date,state,holiday_name
+﻿date,state,holiday_name
+2025-01-26,ALL,Republic Day
+2025-02-26,ALL,Maha Shivratri
+2025-03-14,ALL,Holi
+2025-03-31,ALL,Id-ul-Fitr
+2025-04-10,ALL,Mahavir Jayanti
+2025-04-18,ALL,Good Friday
+2025-05-12,ALL,Buddha Purnima
+2025-06-07,ALL,Id-ul-Zuha
+2025-07-06,ALL,Muharram
+2025-08-15,ALL,Independence Day
+2025-08-16,ALL,Janmashtami
+2025-09-05,ALL,Milad-un-Nabi
+2025-10-02,ALL,Gandhi Jayanti / Dussehra
+2025-10-20,ALL,Diwali
+2025-11-05,ALL,Guru Nanak Jayanti
+2025-12-25,ALL,Christmas
+2026-01-26,ALL,Republic Day
+2026-03-04,ALL,Holi
+2026-03-21,ALL,Id-ul-Fitr
+2026-03-26,ALL,Ram Navami
+2026-03-31,ALL,Mahavir Jayanti
+2026-04-03,ALL,Good Friday
+2026-05-01,ALL,Buddha Purnima
+2026-05-27,ALL,Id-ul-Zuha (Bakrid)
+2026-06-26,ALL,Muharram
+2026-08-15,ALL,Independence Day
+2026-08-26,ALL,Milad-un-Nabi
+2026-09-04,ALL,Janmashtami
+2026-10-02,ALL,Mahatma Gandhi's Birthday
+2026-10-20,ALL,Dussehra
+2026-11-08,ALL,Diwali
+2026-11-24,ALL,Guru Nanak's Birthday
+2026-12-25,ALL,Christmas Day
+2027-01-26,ALL,Republic Day
+2027-03-10,ALL,Id-ul-Fitr
+2027-03-23,ALL,Holi
+2027-03-26,ALL,Good Friday
+2027-04-15,ALL,Ram Navami
+2027-04-19,ALL,Mahavir Jayanti
+2027-05-17,ALL,Id-ul-Zuha (Bakrid)
+2027-05-20,ALL,Buddha Purnima
+2027-06-16,ALL,Muharram
+2027-08-15,ALL,Independence Day / Milad-un-Nabi
+2027-08-25,ALL,Janmashtami
+2027-10-02,ALL,Mahatma Gandhi's Birthday
+2027-10-09,ALL,Dussehra
+2027-10-29,ALL,Diwali
+2027-11-14,ALL,Guru Nanak's Birthday
+2027-12-25,ALL,Christmas Day

@@ -70,20 +70,42 @@ def add_state_and_names(stops: pd.DataFrame, mapping: pd.DataFrame | None) -> pd
 
 
 def add_calendar_features(stops: pd.DataFrame, holiday: pd.DataFrame | None) -> pd.DataFrame:
-    """rush_hour_flag, weekend_flag, holiday_flag (logic preserved from the original script)."""
+    """Add rush-hour, weekend and holiday flags."""
     out = stops.copy()
+
     hour = out["scheduled_departure"].dt.hour
-    out["rush_hour_flag"] = (((hour >= 6) & (hour < 10)) | ((hour >= 17) & (hour < 20))).astype(int)
-    out["weekend_flag"] = (pd.to_datetime(out["start_date"]).dt.day_of_week >= 5).astype(int)
+    out["rush_hour_flag"] = (
+        ((hour >= 6) & (hour < 10)) |
+        ((hour >= 17) & (hour < 20))
+    ).astype(int)
+
+    out["weekend_flag"] = (
+        pd.to_datetime(out["start_date"]).dt.day_of_week >= 5
+    ).astype(int)
 
     out["holiday_flag"] = 0
+
     if holiday is not None and len(holiday):
-        keys = holiday[["date", "state"]].drop_duplicates().assign(_h=1)
-        departure_date = out["scheduled_departure"].dt.date
-        joined = pd.DataFrame({"date": departure_date, "state": out["state"]}).merge(
-            keys, on=["date", "state"], how="left"
+        keys = holiday[["date", "state"]].drop_duplicates()
+
+        national_dates = set(
+            keys.loc[keys["state"] == "ALL", "date"]
         )
-        out["holiday_flag"] = joined["_h"].fillna(0).astype(int).to_numpy()
+
+        state_holidays = set(
+            zip(
+                keys.loc[keys["state"] != "ALL", "date"],
+                keys.loc[keys["state"] != "ALL", "state"],
+            )
+        )
+
+        departure_dates = out["scheduled_departure"].dt.date
+
+        out["holiday_flag"] = [
+            int((day, state) in state_holidays or day in national_dates)
+            for day, state in zip(departure_dates, out["state"])
+        ]
+
     return out
 
 
