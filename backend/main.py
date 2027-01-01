@@ -91,6 +91,8 @@ def bundle():
             metadata_path=ROOT / "models" / "railpulse_simulated_metadata.json",
         )
     except Exception as exc:
+        import traceback
+        traceback.print_exc()
         raise HTTPException(
             status_code=503,
             detail=f"Prediction model could not be loaded: {exc}",
