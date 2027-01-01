@@ -11,7 +11,7 @@ from threading import Lock
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
-
+import pickle
 from backend.admin_uploads import get_supabase
 from src import feature_engineering as fe
 from src.analytics.delay_analysis import station_delay_profile
@@ -27,7 +27,9 @@ LOCAL_FILE = (
 BUCKET = os.getenv("SUPABASE_BUCKET", "railpulse-datasets")
 FOLDER = "historical_train_stops"
 BATCH_SIZE = 100_000
-
+CACHE_DIR = ROOT / "data" / "historical_cache"
+METADATA_CACHE = CACHE_DIR / "metadata.pkl"
+PROFILE_CACHE = CACHE_DIR / "profile.pkl"
 _METADATA_LOCK = Lock()
 
 
@@ -305,26 +307,49 @@ def _profile_from_chunks():
     return profile
 
 
-def metadata():
-    """Return cached metadata without starting duplicate scans."""
-    with _METADATA_LOCK:
-        return _cached_metadata()
+
+def _load_or_build(path, builder):
+    """Load persistent cache or build and save it once."""
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+    if path.exists():
+        try:
+            with path.open("rb") as f:
+                return pickle.load(f)
+        except Exception:
+            # Rebuild if the cache is corrupt or incompatible.
+            path.unlink(missing_ok=True)
+
+    result = builder()
+
+    temp_path = path.with_suffix(".tmp")
+    with temp_path.open("wb") as f:
+        pickle.dump(result, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+    temp_path.replace(path)
+    return result
 
 
 @lru_cache(maxsize=1)
 def _cached_metadata():
     try:
-        return _build_metadata()
+        return _load_or_build(METADATA_CACHE, _build_metadata)
     except Exception as exc:
         raise RuntimeError(
-            f"Could not build historical metadata: {exc}"
+            f"Could not load historical metadata: {exc}"
         ) from exc
+
+
+def metadata():
+    """Return persistent, cached train metadata."""
+    with _METADATA_LOCK:
+        return _cached_metadata()
 
 
 @lru_cache(maxsize=1)
 def profile():
-    """Station delay profile, cached separately from journey data."""
-    return _profile_from_chunks()
+    """Return persistent, cached station delay profiles."""
+    return _load_or_build(PROFILE_CACHE, _profile_from_chunks)
 
 
 def get_journey(train_number: str, journey_date):
@@ -349,18 +374,26 @@ def get_journey(train_number: str, journey_date):
     clean = pd.concat(matches, ignore_index=True)
     mapping, holiday = _mapping_and_holidays()
 
-    # Historical archive weather is optional and is not used as a live forecast.
     weather_path = (
         ROOT / "data" / "simulated" / "processed"
         / "simulated_weather_hourly.parquet"
     )
-    weather = pd.read_parquet(weather_path) if weather_path.exists() else None
+    weather = (
+        pd.read_parquet(weather_path)
+        if weather_path.exists()
+        else None
+    )
 
-    stops, _ = fe.build_stop_features(clean, weather, mapping, holiday)
+    stops, _ = fe.build_stop_features(
+        clean, weather, mapping, holiday
+    )
     return stops.sort_values("route_pos").reset_index(drop=True)
 
 
 def refresh():
-    """Clear all historical caches after an approved dataset change."""
+    """Clear memory and persistent caches after dataset changes."""
     _cached_metadata.cache_clear()
     profile.cache_clear()
+
+    METADATA_CACHE.unlink(missing_ok=True)
+    PROFILE_CACHE.unlink(missing_ok=True)
